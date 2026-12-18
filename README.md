@@ -100,6 +100,9 @@ Go to `127.0.0.1` in your browser. It will take some time upon building, but you
 | `DF_SCRIPTING_DISABLE` | – | script engines to turn off: `all`, or engine names such as `php`, `nodejs`, `python` (also covers `python3`), separated by commas or spaces; `true` means `all` |
 | `DF_APP_ROLE_FALLBACK` | `false` | `true` gives a user with no role for the app in use (and no app default role) the role assigned to them in another app, as in 7.x. Meant for the move to per-app roles; `php artisan df:app-role-report` lists the users who need a role |
 | `DF_FILE_ALLOW_APPLICATION_DIRECTORIES` | `false` | `true` allows local file services with a root folder inside the DreamFactory application directory (`/opt/dreamfactory`) other than `storage/` and `public/` |
+| `DF_DB_BINARY_URL_FETCH` | `true` | binary database fields take base64-encoded content or an http/https URL whose content is stored. `false` takes base64-encoded content only. URL hosts must have public addresses or be listed in `DF_OUTBOUND_ALLOWED_HOSTS` |
+| `DF_DB_BINARY_URL_MAX_SIZE` | `16777216` | largest content read from a URL for a binary field, in bytes |
+| `DF_DB_BINARY_URL_TIMEOUT` | `30` | seconds allowed for each request to a URL for a binary field |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | – | create the first admin on start (runs `df:setup --force`, so it also works with `APP_ENV=production`). `ADMIN_PASSWORD` must be at least 16 characters |
 | `ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME` | – | optional admin name |
 | `ADMIN_PHONE` | `not-provided` | optional admin phone (required by `df:setup`, defaulted when omitted) |
