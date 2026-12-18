@@ -115,6 +115,10 @@ On start the entrypoint also recreates the `storage/` directory tree (`app`, `lo
 
 When the system database already holds a DreamFactory installation, every start also runs `php artisan migrate --force`, so starting a newer image applies its database migrations whether the first admin came from `ADMIN_EMAIL`/`ADMIN_PASSWORD` or from the setup page. It runs with `--isolated`, so when several containers that share one system database and cache (see `docker-compose.yml-load-balance`) restart against an existing installation, only one applies the migrations and the others wait for it. On a first install into an empty database, start one container first and add the others once it is up. It waits up to 5 minutes in total for the database to come up and for another container's migration to finish, and logs one line (`Existing installation: ...`). An empty database is still installed by `df:setup` or the setup page.
 
+nginx hands only `public/index.php`, DreamFactory's front controller, to PHP-FPM. Requests for other `.php` file names and for dotfiles (except `/.well-known/`) go to the front controller like any other route, so files under `public/` with those names are not run or served, while file service URLs such as `/api/v2/files/app.php` work as before. To use a different nginx site configuration, build an image `FROM` this one that copies your file to `/etc/nginx/sites-available/dreamfactory.conf`; the entrypoint fills in the `%SERVERNAME%` and `%HTTPS_HEADER%` placeholders on start.
+
+PHP-FPM reads its settings from `php.ini` and the `conf.d` directory only; per-directory `.user.ini` files are not read. To change a PHP setting such as `upload_max_filesize`, build an image `FROM` this one that adds an ini file to `/etc/php/8.5/fpm/conf.d/` (or mount one there).
+
 <a name="licensed"></a>
 ## Running a Licensed Instance
 
