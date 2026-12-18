@@ -349,10 +349,12 @@ do
   fi
 done
 
-# Login limits, app role lookup, local file service root folders and binary field URLs (see the README).
+# Login limits, app role lookup, local file service root folders, binary field URLs and schema definitions
+# (see the README).
 df_vars=("DF_LOGIN_MAX_ATTEMPTS" "DF_LOGIN_MAX_ATTEMPTS_PER_IP" "DF_LOGIN_DECAY_SECONDS"
          "DF_APP_ROLE_FALLBACK" "DF_FILE_ALLOW_APPLICATION_DIRECTORIES"
-         "DF_DB_BINARY_URL_FETCH" "DF_DB_BINARY_URL_MAX_SIZE" "DF_DB_BINARY_URL_TIMEOUT")
+         "DF_DB_BINARY_URL_FETCH" "DF_DB_BINARY_URL_MAX_SIZE" "DF_DB_BINARY_URL_TIMEOUT"
+         "DF_DB_SCHEMA_SQL_ADMIN_ONLY")
 for var in "${df_vars[@]}"
 do
   if [ -n "${!var}" ]; then
