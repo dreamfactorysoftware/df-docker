@@ -316,6 +316,9 @@ sed -i "s/^pm.start_servers = 2$/pm.start_servers = 150/" /etc/php/8.5/fpm/pool.
 sed -i "s/^pm.min_spare_servers = 1$/pm.min_spare_servers = 100/" /etc/php/8.5/fpm/pool.d/www.conf
 sed -i "s/^pm.max_spare_servers = 3$/pm.max_spare_servers = 200/" /etc/php/8.5/fpm/pool.d/www.conf
 sed -i "s/^pm = dynamic$/pm = ondemand/" /etc/php/8.5/fpm/pool.d/www.conf
+# PHP-FPM takes its settings from php.ini and conf.d only, not from per-directory .user.ini files.
+printf 'user_ini.filename =\n' > /etc/php/8.5/fpm/conf.d/99-dreamfactory.ini \
+  || echo "WARNING: could not write /etc/php/8.5/fpm/conf.d/99-dreamfactory.ini" >&2
 sed -i "s/worker_connections 768;/worker_connections 2048;/" /etc/nginx/nginx.conf
 sed -i "s/keepalive_timeout 65;/keepalive_timeout 10;/" /etc/nginx/nginx.conf
 # Install type reported to /status, system/environment and the fresh-instance phone-home.
