@@ -336,11 +336,38 @@ do
   fi
 done
 
-# Hosts, addresses and CIDR ranges that outbound URL requests may reach (see the README).
-# Entries never contain whitespace; strip it so "a, b" stays a single valid .env value.
-if [ -n "$DF_OUTBOUND_ALLOWED_HOSTS" ]; then
-  echo "Setting DF_OUTBOUND_ALLOWED_HOSTS"
-  set_env_var DF_OUTBOUND_ALLOWED_HOSTS "\"$(printf '%s' "$DF_OUTBOUND_ALLOWED_HOSTS" | tr -d '[:space:]')\""
+# Comma-separated lists of hosts, addresses and CIDR ranges (see the README): outbound URL
+# requests may reach DF_OUTBOUND_ALLOWED_HOSTS; DF_LOGIN_TRUSTED_PROXIES are the proxies whose
+# X-Forwarded-For gives the client address for login limits. Entries never contain whitespace;
+# strip it so "a, b" stays a single valid .env value.
+list_vars=("DF_OUTBOUND_ALLOWED_HOSTS" "DF_LOGIN_TRUSTED_PROXIES")
+for var in "${list_vars[@]}"
+do
+  if [ -n "${!var}" ]; then
+    echo "Setting ${var}"
+    set_env_var "${var}" "\"$(printf '%s' "${!var}" | tr -d '[:space:]')\""
+  fi
+done
+
+# Login limits, app role lookup, local file service root folders, binary field URLs and schema definitions
+# (see the README).
+df_vars=("DF_LOGIN_MAX_ATTEMPTS" "DF_LOGIN_MAX_ATTEMPTS_PER_IP" "DF_LOGIN_DECAY_SECONDS"
+         "DF_APP_ROLE_FALLBACK" "DF_FILE_ALLOW_APPLICATION_DIRECTORIES"
+         "DF_DB_BINARY_URL_FETCH" "DF_DB_BINARY_URL_MAX_SIZE" "DF_DB_BINARY_URL_TIMEOUT"
+         "DF_DB_SCHEMA_SQL_ADMIN_ONLY")
+for var in "${df_vars[@]}"
+do
+  if [ -n "${!var}" ]; then
+    echo "Setting ${var}"
+    set_env_var "${var}" "${!var}"
+  fi
+done
+
+# Script engines to turn off: "all", or engine names (php, nodejs, python, ...). Names may be
+# separated by commas or spaces; write them comma-separated so the .env value stays one word.
+if [ -n "$DF_SCRIPTING_DISABLE" ]; then
+  echo "Setting DF_SCRIPTING_DISABLE"
+  set_env_var DF_SCRIPTING_DISABLE "\"$(printf '%s' "$DF_SCRIPTING_DISABLE" | tr -s '[:space:],' ',' | sed -e 's/^,//' -e 's/,$//')\""
 fi
 
 # update site configuration
@@ -536,13 +563,16 @@ fi
 chown -R www-data:www-data storage/
 chown -R www-data:www-data bootstrap/cache/
 
-# do we have configs for Session management ?
+# do we have configs for Session management ? Each is accepted as JWT_TTL or as its .env
+# name DF_JWT_TTL (the DF_ name wins when both are set).
 jwt_vars=("JWT_TTL" "JWT_REFRESH_TTL" "ALLOW_FOREVER_SESSIONS")
 for var in "${jwt_vars[@]}"
 do
-  if [ -n "${!var}" ]; then
+  df_var="DF_${var}"
+  value="${!df_var:-${!var}}"
+  if [ -n "$value" ]; then
     echo "Setting DF_${var}"
-    sed -i "s/##DF_${var}=.*/DF_${var}=${!var}/" .env
+    set_env_var "DF_${var}" "$value"
   fi
 done
 

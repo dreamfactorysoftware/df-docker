@@ -59,6 +59,17 @@ services:
 #      SSMTP_AuthMethod:
 #      SSMTP_FromLineOverride:
 
+#      Uncomment to change the failed login limits (defaults shown; the proxy list
+#      is an example, empty by default); behind a proxy or load balancer list its
+#      address in DF_LOGIN_TRUSTED_PROXIES
+#      DF_LOGIN_MAX_ATTEMPTS: 5
+#      DF_LOGIN_MAX_ATTEMPTS_PER_IP: 100
+#      DF_LOGIN_DECAY_SECONDS: 60
+#      DF_LOGIN_TRUSTED_PROXIES: 10.0.0.5,10.0.1.0/24
+
+#      Uncomment to turn off script engines: all, or names such as php,nodejs,python
+#      DF_SCRIPTING_DISABLE: all
+
 #      Uncomment to enable Logs DB
 #      LOGSDB_HOST: logsdb
 #      LOGSDB_DATABASE: access_log
