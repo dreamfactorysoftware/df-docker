@@ -27,6 +27,7 @@
 * <a href="#environment">Environment Variables</a>
 * <a href="#licensed">DreamFactory Licensed Edition</a>
 * <a href="#persistent">Persisting Data</a>
+* <a href="#statistics">Request Statistics</a>
 * <a href="#testing">Testing Data</a>
 * <a href="#documentation">Documentation</a>
 * <a href="#commercial">Commercial Licenses</a>
@@ -110,6 +111,10 @@ Go to `127.0.0.1` in your browser. It will take some time upon building, but you
 | `LOGSDB_HOST`, `LOGSDB_PORT`, `LOGSDB_DATABASE`, `LOGSDB_USERNAME`, `LOGSDB_PASSWORD`, `LOGSDB_ENABLED` | – | Logs DB (MongoDB) for the logger service |
 | `SENDMAIL_DEFAULT_COMMAND`, `SSMTP_*` | – | outbound mail via ssmtp (`SSMTP_mailhub`, `SSMTP_AuthUser`, ...) |
 | `ENABLE_MCP_DAEMON`, `ENABLE_SYSTEM_MCP_DAEMON` | – | start the MCP daemons (`df-mcp-server`, `df-system-mcp-server`) |
+| `MCP_INTERNAL_BASE_URL` | `http://127.0.0.1` when a daemon is enabled | URL the MCP daemons use to call DreamFactory back. They run in this container, so the default is its own nginx; set it only for a different setup |
+| `DF_SCRIPTING_INTERNAL_BASE_URL` | not set | Address DreamFactory scripts (Node.js, Python) use to call DreamFactory back; when not set, `APP_URL` |
+| `DF_STATS_ENABLED`, `DF_STATS_ENVIRONMENT`, `DF_STATS_PATH`, `DF_STATS_JOURNAL`, `DF_STATS_JOURNAL_PATH`, `DF_STATS_INLINE_FLUSH`, `DF_STATS_SEGMENT_CAP_MB`, `DF_STATS_RETENTION_DAYS`, `DF_STATS_CHECKIN`, `DF_STATS_CHECKIN_URL`, `DF_STATS_PROXY` | see `.env-dist` | request statistics settings (see [Request Statistics](#statistics)). Passed through to `.env` when set |
+| `DF_STATS_INTERNAL_BASE_URL` | `http://127.0.0.1` | origin DreamFactory uses to call itself (this container's nginx) |
 
 On start the entrypoint also recreates the `storage/` directory tree (`app`, `logs`, `databases`, `framework/{cache,sessions,views}`) when the mounted volume is empty, creates the sqlite file when `DB_CONNECTION=sqlite`, and fixes ownership to `www-data`.
 
@@ -139,6 +144,23 @@ After you have spun up your DreamFactory instance, take the APP_KEY value from t
 `docker-compose exec web cat .env | grep APP_KEY`
 
 Set this value as the APP_KEY value in the docker-compose.yml file (line 28), encapsulating it in single quotes, to avoid receiving "The MAC is invalid" errors within your instance should you ever need to rebuild.
+
+<a name="statistics"></a>
+## Request Statistics
+
+DreamFactory records request statistics for administrators and licence reports: per request the service, method,
+status and caller type, never request or response data. Each container buffers them in
+`storage/framework/stats` (with a journal of closed days in `storage/framework/stats-journal`) and stores them in the
+system database, where administrators read them with `GET /api/v2/system/statistics` or
+`docker compose exec web php artisan df:stats show`. Settings are the `DF_STATS_*` variables above; the defaults
+need no change.
+
+- Keep `storage/` on a volume (all shipped compose files do). Containers that share the volume, as in
+  `docker-compose.yml-load-balance`, each write their own directory; a re-created container's buffer is picked up by
+  the next one.
+- To store everything buffered right away, for example before removing a container without a volume, run
+  `docker compose exec -u www-data web php artisan df:stats flush --all`.
+- Do not point a file service at `storage/framework`.
 
 <a name="testing"></a>
 ## Use the Included PostgreSQL Database
