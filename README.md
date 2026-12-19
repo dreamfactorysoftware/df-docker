@@ -161,6 +161,13 @@ need no change.
 - To store everything buffered right away, for example before removing a container without a volume, run
   `docker compose exec -u www-data web php artisan df:stats flush --all`.
 - Do not point a file service at `storage/framework`.
+- Declare the environment with `DF_STATS_ENVIRONMENT`: `production`, `non-production` or `unspecified`, or an alias
+  such as `prod`, `dr`, `dev`, `test`, `uat` or `staging`. Use the same value on every container that shares a system
+  database.
+- Point health checks at `/status`; requests to it are not recorded.
+- Do not serve requests or run `df:stats rollup` while building an image that contains a migrated system database:
+  the first rollup creates the installation identity, and every container started from such an image would share it
+  (`php artisan df:stats new-env` gives one its own).
 
 <a name="testing"></a>
 ## Use the Included PostgreSQL Database
