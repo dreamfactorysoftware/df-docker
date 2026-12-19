@@ -112,7 +112,7 @@ Go to `127.0.0.1` in your browser. It will take some time upon building, but you
 | `SENDMAIL_DEFAULT_COMMAND`, `SSMTP_*` | – | outbound mail via ssmtp (`SSMTP_mailhub`, `SSMTP_AuthUser`, ...) |
 | `ENABLE_MCP_DAEMON`, `ENABLE_SYSTEM_MCP_DAEMON` | – | start the MCP daemons (`df-mcp-server`, `df-system-mcp-server`) |
 | `MCP_INTERNAL_BASE_URL` | `http://127.0.0.1` when a daemon is enabled | URL the MCP daemons use to call DreamFactory back. They run in this container, so the default is its own nginx; set it only for a different setup |
-| `DF_SCRIPTING_INTERNAL_BASE_URL` | not set | Address DreamFactory scripts (Node.js, Python) use to call DreamFactory back; when not set, `APP_URL` |
+| `DF_SCRIPTING_INTERNAL_BASE_URL` | `http://127.0.0.1` | Address DreamFactory scripts (Node.js, Python) use to call DreamFactory back. They run in this container, so the default is its own nginx; set it only for a different setup |
 | `DF_STATS_ENABLED`, `DF_STATS_ENVIRONMENT`, `DF_STATS_PATH`, `DF_STATS_JOURNAL`, `DF_STATS_JOURNAL_PATH`, `DF_STATS_INLINE_FLUSH`, `DF_STATS_SEGMENT_CAP_MB`, `DF_STATS_RETENTION_DAYS`, `DF_STATS_CHECKIN`, `DF_STATS_CHECKIN_URL`, `DF_STATS_PROXY` | see `.env-dist` | request statistics settings (see [Request Statistics](#statistics)). Passed through to `.env` when set |
 | `DF_STATS_INTERNAL_BASE_URL` | `http://127.0.0.1` | origin DreamFactory uses to call itself (this container's nginx) |
 

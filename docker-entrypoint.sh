@@ -342,11 +342,15 @@ done
 stats_vars=("DF_STATS_ENABLED" "DF_STATS_ENVIRONMENT" "DF_STATS_PATH" "DF_STATS_JOURNAL" "DF_STATS_JOURNAL_PATH"
             "DF_STATS_INLINE_FLUSH" "DF_STATS_INTERNAL_BASE_URL" "DF_STATS_SEGMENT_CAP_MB" "DF_STATS_RETENTION_DAYS"
             "DF_STATS_CHECKIN" "DF_STATS_CHECKIN_URL" "DF_STATS_PROXY")
+# A value is one .env line: line breaks are dropped (a value spread over several lines would stop the entrypoint).
+one_line() {
+  printf '%s' "$1" | tr -d '\r\n'
+}
 for var in "${stats_vars[@]}"
 do
   if [ -n "${!var}" ]; then
     echo "Setting ${var}"
-    set_env_var "${var}" "${!var}"
+    set_env_var "${var}" "$(one_line "${!var}")"
   fi
 done
 if [ -z "$(env_file_get DF_STATS_INTERNAL_BASE_URL)" ]; then
@@ -358,17 +362,20 @@ fi
 # container nor .env sets it, it defaults to this container's nginx on loopback.
 if [ -n "$MCP_INTERNAL_BASE_URL" ]; then
   echo "Setting MCP_INTERNAL_BASE_URL"
-  set_env_var MCP_INTERNAL_BASE_URL "$MCP_INTERNAL_BASE_URL"
+  set_env_var MCP_INTERNAL_BASE_URL "$(one_line "$MCP_INTERNAL_BASE_URL")"
 elif { [ -n "$ENABLE_MCP_DAEMON" ] || [ -n "$ENABLE_SYSTEM_MCP_DAEMON" ]; } \
      && [ -z "$(env_file_get MCP_INTERNAL_BASE_URL)" ]; then
   echo "Setting MCP_INTERNAL_BASE_URL=http://127.0.0.1"
   set_env_var MCP_INTERNAL_BASE_URL "http://127.0.0.1"
 fi
 
-# Address DreamFactory scripts use to call DreamFactory back; default APP_URL. Passed through when set.
+# Address DreamFactory scripts (Node.js, Python) use to call DreamFactory back. Passed through when set; when neither
+# the container nor .env sets it, it defaults to this container's nginx on loopback.
 if [ -n "$DF_SCRIPTING_INTERNAL_BASE_URL" ]; then
   echo "Setting DF_SCRIPTING_INTERNAL_BASE_URL"
-  set_env_var DF_SCRIPTING_INTERNAL_BASE_URL "$DF_SCRIPTING_INTERNAL_BASE_URL"
+  set_env_var DF_SCRIPTING_INTERNAL_BASE_URL "$(one_line "$DF_SCRIPTING_INTERNAL_BASE_URL")"
+elif [ -z "$(env_file_get DF_SCRIPTING_INTERNAL_BASE_URL)" ]; then
+  set_env_var DF_SCRIPTING_INTERNAL_BASE_URL "http://127.0.0.1"
 fi
 
 # Hosts, addresses and CIDR ranges that outbound URL requests may reach (see the README).
