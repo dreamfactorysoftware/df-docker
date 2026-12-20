@@ -159,9 +159,10 @@ Once a day DreamFactory sends a licence report to DreamFactory (`https://updates
 counts of requests and calls, keyed hashes instead of names, and facts about the environment, sealed so that only
 DreamFactory can open it. Request statistics and the report are always on.
 
-- A container without internet access keeps everything in the system database. Write the report with
-  `docker compose exec -u www-data web php artisan df:stats export --sealed --out=storage/app/licence-report.json` and
-  send the file to DreamFactory (support@dreamfactory.com or your DreamFactory contact).
+- A container without internet access keeps everything in the system database. Write last month's report with
+  `docker compose exec -u www-data web php artisan df:stats export --sealed --out=storage/app/licence-report.json`
+  (add `--month=YYYY-MM` for another month) and send the file to DreamFactory (support@dreamfactory.com or your
+  DreamFactory contact).
 - Where outbound HTTPS goes through a proxy, set `DF_STATS_PROXY` (for example `http://proxy.corp:3128`). PHP-FPM
   does not pass the container's `HTTPS_PROXY` and `NO_PROXY` to PHP, so they apply only when they are in `.env`.
 - A blocked or slow network does not slow requests: attempts run after responses are sent or in the scheduled task,
