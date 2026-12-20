@@ -164,9 +164,11 @@ DreamFactory can open it. Request statistics and the report are always on.
   (add `--month=YYYY-MM` for another month) and send the file to DreamFactory (support@dreamfactory.com or your
   DreamFactory contact).
 - Where outbound HTTPS goes through a proxy, set `DF_STATS_PROXY` (for example `http://proxy.corp:3128`). PHP-FPM
-  does not pass the container's `HTTPS_PROXY` and `NO_PROXY` to PHP, so they apply only when they are in `.env`.
-- A blocked or slow network does not slow requests: attempts run after responses are sent or in the scheduled task,
-  with short time limits, and after a failure the next attempt comes an hour later, then up to a day apart.
+  does not pass the container's `HTTPS_PROXY` and `NO_PROXY` to PHP, so they apply only when they are in `.env` and
+  the configuration is not cached.
+- A blocked or slow network does not slow requests: attempts run after responses are sent (the container's cron runs
+  as root and leaves them to the web server), with short time limits, and after a failure the next attempt comes an
+  hour later, then up to a day apart.
 
 - Keep `storage/` on a volume (all shipped compose files do). Containers that share the volume, as in
   `docker-compose.yml-load-balance`, each write their own directory; a re-created container's buffer is picked up by
