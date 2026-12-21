@@ -173,8 +173,11 @@ DreamFactory can open it. Request statistics and the report are always on.
 - Keep `storage/` on a volume (all shipped compose files do). Containers that share the volume, as in
   `docker-compose.yml-load-balance`, each write their own directory; a re-created container's buffer is picked up by
   the next one.
-- To store everything buffered right away, for example before removing a container without a volume, run
-  `docker compose exec -u www-data web php artisan df:stats flush --all`.
+- When a container is stopped (`docker stop`, `docker compose down`), requests in progress finish and everything
+  buffered is stored in the system database, within the 10 seconds Docker allows by default. To store it right away,
+  run `docker compose exec -u www-data web php artisan df:stats flush --all`.
+- While the volume is slow or does not answer, requests are recorded in the container's memory (`/dev/shm`) and are
+  not held up.
 - Do not point a file service at `storage/framework`.
 - Declare the environment with `DF_STATS_ENVIRONMENT`: `production`, `non-production` or `unspecified`, or an alias
   such as `prod`, `dr`, `dev`, `test`, `uat` or `staging`. Use the same value on every container that shares a system
