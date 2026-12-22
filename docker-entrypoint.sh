@@ -382,6 +382,123 @@ sed -i "s;%SERVERNAME%;${SERVERNAME:=dreamfactory.app};g" /etc/nginx/sites-avail
 # default; leaving it off behind TLS makes Laravel emit http:// absolute URLs.
 sed -i "s;%HTTPS_HEADER%;${HTTPS_HEADER:=off};g" /etc/nginx/sites-available/dreamfactory.conf
 
+# Sign-in request limits in nginx (see the README). The values are written into the site
+# configuration on every start; a value that is not valid falls back to the default, with a warning.
+#   DF_NGINX_LOGIN_RATE   requests per client address: 10 or 10r/s per second, 600r/m per minute (default 10r/s)
+#   DF_NGINX_LOGIN_BURST  requests above the rate accepted at once (default 20)
+#   DF_NGINX_LOGIN_CONN   requests per client address in progress at the same time (default 10)
+# 0 or off turns the rate or the concurrency limit off. Requests from an address or range listed in
+# DF_LOGIN_TRUSTED_PROXIES are counted by the client address in their X-Forwarded-For header.
+configure_login_limits() {
+  local conf=/etc/nginx/sites-available/dreamfactory.conf
+  local value number rate=10r/s burst=20 conn=10 retry=1 recursive=on proxies entries status entry realip="" all=""
+  grep -q 'zone=df_login_rate' "$conf" || return 0
+
+  value=$(printf '%s' "${DF_NGINX_LOGIN_RATE:-10r/s}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+  if [ "$value" = off ]; then
+    rate=off
+  elif [[ "$value" =~ ^([0-9]{1,6})(r/([sm]))?$ ]]; then
+    number=$((10#${BASH_REMATCH[1]}))
+    if [ "$number" = 0 ]; then
+      rate=off
+    else
+      rate="${number}r/${BASH_REMATCH[3]:-s}"
+      if [ "${BASH_REMATCH[3]}" = m ]; then
+        retry=$(( (59 + number) / number ))
+      fi
+    fi
+  else
+    echo "WARNING: DF_NGINX_LOGIN_RATE must be a number of requests per second (10 or 10r/s), per minute (600r/m) or off; using 10r/s" >&2
+  fi
+
+  value=$(printf '%s' "${DF_NGINX_LOGIN_BURST:-20}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+  if [ "$value" = off ]; then
+    burst=0
+  elif [[ "$value" =~ ^[0-9]{1,6}$ ]]; then
+    burst=$((10#$value))
+  else
+    echo "WARNING: DF_NGINX_LOGIN_BURST must be a whole number of requests or off; using 20" >&2
+  fi
+
+  value=$(printf '%s' "${DF_NGINX_LOGIN_CONN:-10}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+  if [ "$value" = off ]; then
+    conn=off
+  elif [[ "$value" =~ ^[0-9]{1,6}$ ]]; then
+    conn=$((10#$value))
+    if [ "$conn" = 0 ]; then
+      conn=off
+    fi
+  else
+    echo "WARNING: DF_NGINX_LOGIN_CONN must be a whole number of requests or off; using 10" >&2
+  fi
+
+  value="limit_req zone=df_login_rate burst=${burst} nodelay;"
+  if [ "$burst" = 0 ]; then
+    value="limit_req zone=df_login_rate;"
+  fi
+  if [ "$rate" = off ]; then
+    value="# ${value}"
+  else
+    sed -i -E "s|^(limit_req_zone .* zone=df_login_rate:[^ ]+ rate=)[^;]+;|\1${rate};|" "$conf"
+  fi
+  sed -i -E "s|^([[:space:]]*)(# )?limit_req zone=df_login_rate[ ;].*$|\1${value}|" "$conf"
+  if [ "$conn" = off ]; then
+    sed -i -E "s|^([[:space:]]*)(# )?limit_conn df_login_conn .*$|\1# limit_conn df_login_conn 10;|" "$conf"
+  else
+    sed -i -E "s|^([[:space:]]*)(# )?limit_conn df_login_conn .*$|\1limit_conn df_login_conn ${conn};|" "$conf"
+  fi
+  sed -i -E "s|(add_header Retry-After )[0-9]+( always;)|\1${retry}\2|" "$conf"
+  echo "Sign-in request limits per client address: rate ${rate}, burst ${burst}, concurrent ${conn}"
+
+  # Trusted proxies: entries are checked the way DreamFactory checks them (IP address or CIDR range,
+  # or * for whatever address a request comes from). Lines from an earlier start are replaced.
+  sed -i '/ # from DF_LOGIN_TRUSTED_PROXIES$/d' "$conf"
+  proxies="${DF_LOGIN_TRUSTED_PROXIES:-$(env_file_get DF_LOGIN_TRUSTED_PROXIES)}"
+  if [ -n "$proxies" ]; then
+    entries=$(php -r '
+      foreach (explode(",", $argv[1]) as $e) {
+          $e = trim($e);
+          $p = explode("/", $e, 2);
+          if ($e === "") {
+              continue;
+          } elseif ($e === "*" || $e === "**") {
+              echo "ALL $e\n";
+          } elseif (false !== filter_var($p[0], FILTER_VALIDATE_IP) && (!isset($p[1]) ||
+              (ctype_digit($p[1]) && (int)$p[1] <= (str_contains($p[0], ":") ? 128 : 32)))) {
+              echo "OK $e\n";
+          } else {
+              echo "BAD $e\n";
+          }
+      }' -- "$proxies") || entries=""
+    while read -r status entry; do
+      case "$status" in
+        ALL) all=1 ;;
+        OK)  realip+="    set_real_ip_from ${entry}; # from DF_LOGIN_TRUSTED_PROXIES"$'\n' ;;
+        BAD) echo "WARNING: DF_LOGIN_TRUSTED_PROXIES entry ${entry} is not an IP address or CIDR range; nginx ignores it" >&2 ;;
+      esac
+    done <<< "$entries"
+    if [ -n "$all" ]; then
+      # Any address may forward requests: the client is the last address in X-Forwarded-For.
+      if [ -n "$realip" ]; then
+        echo "WARNING: DF_LOGIN_TRUSTED_PROXIES lists * together with other entries; nginx counts each client by the last X-Forwarded-For address and does not skip the other entries. To count clients behind a chain of proxies, list the proxy addresses without *" >&2
+      fi
+      realip="    set_real_ip_from 0.0.0.0/0; # from DF_LOGIN_TRUSTED_PROXIES"$'\n'"    set_real_ip_from ::/0; # from DF_LOGIN_TRUSTED_PROXIES"$'\n'
+      recursive=off
+    fi
+  fi
+  sed -i -E "s#^([[:space:]]*real_ip_recursive )(on|off);#\1${recursive};#" "$conf"
+  if [ -n "$realip" ]; then
+    entries=$(mktemp)
+    printf '%s' "$realip" > "$entries"
+    sed -i "/^[[:space:]]*# DF_LOGIN_TRUSTED_PROXIES$/r $entries" "$conf"
+    rm -f "$entries"
+    echo "Sign-in request limits count clients by X-Forwarded-For for requests from DF_LOGIN_TRUSTED_PROXIES"
+  elif [ "$rate" != off ] || [ "$conn" != off ]; then
+    echo "Sign-in request limits count each connecting address. Behind a reverse proxy, load balancer or CDN, list its addresses in DF_LOGIN_TRUSTED_PROXIES so that each client is counted separately"
+  fi
+}
+configure_login_limits
+
 # Wait (up to 30 s) for MySQL to accept connections if using MySQL. A TCP check, because the
 # image has no mysql client; the df:setup and migration steps below wait for the database itself.
 if [ "$DB_CONNECTION" = "mysql" ]; then

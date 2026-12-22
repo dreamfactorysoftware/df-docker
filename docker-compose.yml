@@ -31,6 +31,12 @@ services:
       # metadata is wrong otherwise). Keep the quotes: bare `on` is a YAML 1.1
       # boolean and would not survive substitution as the literal string "on".
       # HTTPS_HEADER: "on"
+      # Sign-in request limits in nginx per client address (defaults shown, off
+      # turns a limit off; see the README). Behind a proxy or load balancer, list
+      # its address in DF_LOGIN_TRUSTED_PROXIES.
+      # DF_NGINX_LOGIN_RATE: 10r/s
+      # DF_NGINX_LOGIN_BURST: 20
+      # DF_NGINX_LOGIN_CONN: 10
       # APP_KEY: YOUR_APP_KEY
       DB_DRIVER: mysql
       DB_CONNECTION: mysql
