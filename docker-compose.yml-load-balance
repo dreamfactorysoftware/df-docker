@@ -13,9 +13,16 @@ services:
       CACHE_DATABASE: 0
       CACHE_PORT: 6379
       APP_KEY: UseAny32CharactersLongStringHere
+      # The load balancer's fixed address on this project's network (see networks below).
+      # Requests reach DreamFactory from it, so DreamFactory reads the client address for
+      # the failed login limits from its X-Forwarded-For header. Without this setting every
+      # client counts as the load balancer's address and shares one per-address limit.
+      DF_LOGIN_TRUSTED_PROXIES: 10.201.0.10
     volumes:
       - df-storage:/opt/dreamfactory/storage
     build: .
+    networks:
+      - dfnet
 
   load-balancer:
     image: dockercloud/haproxy
@@ -27,6 +34,9 @@ services:
       BALANCE: roundrobin
     ports:
         - "80:80"
+    networks:
+      dfnet:
+        ipv4_address: 10.201.0.10
   mysql:
     environment:
       MYSQL_ROOT_PASSWORD: root
@@ -34,10 +44,27 @@ services:
       MYSQL_USER: df_admin
       MYSQL_PASSWORD: df_admin
     image: mysql
+    networks:
+      - dfnet
 
   redis:
     image: redis
+    networks:
+      - dfnet
 
 volumes:
   df-storage:
     driver: local
+
+# Fixed subnet so the load balancer keeps the address given in DF_LOGIN_TRUSTED_PROXIES.
+# Other containers get addresses from ip_range, which leaves 10.201.0.10 free. Pick another
+# private subnet if 10.201.0.0/24 is already used on the host, and update both settings.
+# Existing deployments move to this network with a normal `up`; the containers are
+# recreated and keep their data. The previous <project>_default network is no longer
+# used and can be removed with `docker network rm`.
+networks:
+  dfnet:
+    ipam:
+      config:
+        - subnet: 10.201.0.0/24
+          ip_range: 10.201.0.128/25

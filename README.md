@@ -93,6 +93,17 @@ Go to `127.0.0.1` in your browser. It will take some time upon building, but you
 | `REDIS_HOST`, `REDIS_PORT` | – | Redis connection for the `redis` cache/session stores. With `CACHE_DRIVER=redis` and no `REDIS_HOST`, cache locks use the `CACHE_HOST` connection |
 | `SESSION_DRIVER` | `file` | Laravel session driver |
 | `DF_OUTBOUND_ALLOWED_HOSTS` | – | comma-separated internal hostnames, IP addresses or CIDR ranges that outbound requests to remote URLs may reach, e.g. `erp.internal,10.20.0.0/16` |
+| `DF_LOGIN_MAX_ATTEMPTS` | `5` | failed logins allowed per account and client address within the window; `0` turns this limit off |
+| `DF_LOGIN_MAX_ATTEMPTS_PER_IP` | `100` | failed logins allowed per client address across all accounts within the window; `0` turns this limit off |
+| `DF_LOGIN_DECAY_SECONDS` | `60` | length of the failed login window in seconds, counted from the first failed attempt |
+| `DF_LOGIN_TRUSTED_PROXIES` | – | comma-separated addresses or CIDR ranges of the proxies or load balancers in front of DreamFactory, e.g. `10.201.0.10` (see `docker-compose.yml-load-balance`). For requests from them the client address for the login limits is read from `X-Forwarded-For`; otherwise all clients behind the proxy share one address |
+| `DF_SCRIPTING_DISABLE` | – | script engines to turn off: `all`, or engine names such as `php`, `nodejs`, `python` (also covers `python3`), separated by commas or spaces; `true` means `all` |
+| `DF_APP_ROLE_FALLBACK` | `false` | `true` gives a user with no role for the app in use (and no app default role) the role assigned to them in another app, as in 7.x. Meant for the move to per-app roles; `php artisan df:app-role-report` lists the users who need a role |
+| `DF_FILE_ALLOW_APPLICATION_DIRECTORIES` | `false` | `true` allows local file services with a root folder inside the DreamFactory application directory (`/opt/dreamfactory`) other than `storage/` and `public/` |
+| `DF_DB_BINARY_URL_FETCH` | `true` | binary database fields take base64-encoded content or an http/https URL whose content is stored. `false` takes base64-encoded content only. URL hosts must have public addresses or be listed in `DF_OUTBOUND_ALLOWED_HOSTS` |
+| `DF_DB_BINARY_URL_MAX_SIZE` | `16777216` | largest content read from a URL for a binary field, in bytes |
+| `DF_DB_BINARY_URL_TIMEOUT` | `30` | seconds allowed for each request to a URL for a binary field |
+| `DF_DB_SCHEMA_SQL_ADMIN_ONLY` | `true` | SQL text in database table and field definitions (`sql` column definitions, default expressions, type clauses, table options, `db_function`) is accepted from system administrators. `false` also accepts it from users whose role allows changes to a service's `_schema` |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | – | create the first admin on start (runs `df:setup --force`, so it also works with `APP_ENV=production`). `ADMIN_PASSWORD` must be at least 16 characters |
 | `ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME` | – | optional admin name |
 | `ADMIN_PHONE` | `not-provided` | optional admin phone (required by `df:setup`, defaulted when omitted) |
@@ -103,7 +114,7 @@ Go to `127.0.0.1` in your browser. It will take some time upon building, but you
 | `DF_INSTALL` | `Docker` | install type reported to `/status`, `system/environment` and the fresh-instance phone-home. Images built for other channels bake their own value (e.g. `docker_trial`) |
 | `DF_TRIAL_TOKEN` | – | **trial image only:** signed trial token from your dashboard at https://portal.dreamfactory.com. No effect on this image |
 | `DF_TRIAL_PORTAL_URL`, `DF_IS_TRIAL`, `DF_TRIAL_HEARTBEAT`, `DF_TRIAL_PROXY` | – | **trial image only:** heartbeat target, trial flag, heartbeat on/off, outbound proxy for the heartbeat (e.g. `http://proxy.corp:3128`). Passed through to `.env` when set; no effect on this image |
-| `JWT_TTL`, `JWT_REFRESH_TTL`, `ALLOW_FOREVER_SESSIONS` | – | session token lifetimes (`DF_JWT_TTL`, ...) |
+| `JWT_TTL`, `JWT_REFRESH_TTL`, `ALLOW_FOREVER_SESSIONS` | `1440`, `20160`, `false` | session token lifetime and refresh window in minutes, and forever-refreshable sessions. Written to `DF_JWT_TTL`, `DF_JWT_REFRESH_TTL` and `DF_ALLOW_FOREVER_SESSIONS`, which are also accepted as variable names |
 | `APP_LOG_LEVEL` | `warning` | Laravel log level |
 | `LOG_TO_STDOUT` | – | also tail `storage/logs/dreamfactory.log` to the container output |
 | `EXTERNAL_IP` | – | public IP/hostname for generated URLs |
