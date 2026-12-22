@@ -27,6 +27,7 @@
 * <a href="#environment">Environment Variables</a>
 * <a href="#licensed">DreamFactory Licensed Edition</a>
 * <a href="#persistent">Persisting Data</a>
+* <a href="#signin-limits">Sign-in Request Limits</a>
 * <a href="#statistics">Request Statistics</a>
 * <a href="#testing">Testing Data</a>
 * <a href="#documentation">Documentation</a>
@@ -86,6 +87,9 @@ Go to `127.0.0.1` in your browser. It will take some time upon building, but you
 |----------|---------|---------|
 | `SERVERNAME` | `dreamfactory.app` | nginx `server_name` |
 | `HTTPS_HEADER` | `off` | set to `"on"` behind a TLS-terminating proxy so Laravel emits `https://` URLs |
+| `DF_NGINX_LOGIN_RATE` | `10r/s` | sign-in and password requests per client address that nginx accepts: per second (`10` or `10r/s`) or per minute (`600r/m`). `0` or `off` turns the rate limit off. See [Sign-in Request Limits](#signin-limits) |
+| `DF_NGINX_LOGIN_BURST` | `20` | requests above that rate accepted at once from one client address; `0` or `off` accepts none |
+| `DF_NGINX_LOGIN_CONN` | `10` | sign-in and password requests, and requests with HTTP Basic credentials, from one client address in progress at the same time; `0` or `off` turns this limit off |
 | `APP_KEY` | generated on first start | Laravel encryption key. Pin it (see [Persisting System Database Configs](#persistent)) or encrypted service credentials break when the container is re-created |
 | `DB_DRIVER` / `DB_CONNECTION` | `sqlite` | system database driver (`mysql`, `pgsql`, `sqlsrv`, `sqlite`) |
 | `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | – | system database connection. With `DB_DRIVER=sqlite`, `DB_DATABASE` may be an absolute path (put it under `/opt/dreamfactory/storage/` so it lives in the volume); the file is created if missing |
@@ -94,6 +98,17 @@ Go to `127.0.0.1` in your browser. It will take some time upon building, but you
 | `REDIS_HOST`, `REDIS_PORT` | – | Redis connection for the `redis` cache/session stores. With `CACHE_DRIVER=redis` and no `REDIS_HOST`, cache locks use the `CACHE_HOST` connection |
 | `SESSION_DRIVER` | `file` | Laravel session driver |
 | `DF_OUTBOUND_ALLOWED_HOSTS` | – | comma-separated internal hostnames, IP addresses or CIDR ranges that outbound requests to remote URLs may reach, e.g. `erp.internal,10.20.0.0/16` |
+| `DF_LOGIN_MAX_ATTEMPTS` | `5` | failed logins allowed per account and client address within the window; `0` turns this limit off |
+| `DF_LOGIN_MAX_ATTEMPTS_PER_IP` | `100` | failed logins allowed per client address across all accounts within the window; `0` turns this limit off |
+| `DF_LOGIN_DECAY_SECONDS` | `60` | length of the failed login window in seconds, counted from the first failed attempt |
+| `DF_LOGIN_TRUSTED_PROXIES` | – | comma-separated addresses or CIDR ranges of the proxies or load balancers in front of DreamFactory, e.g. `10.201.0.10` (see `docker-compose.yml-load-balance`). For requests from them the client address for the login limits is read from `X-Forwarded-For`; otherwise all clients behind the proxy share one address |
+| `DF_SCRIPTING_DISABLE` | – | script engines to turn off: `all`, or engine names such as `php`, `nodejs`, `python` (also covers `python3`), separated by commas or spaces; `true` means `all` |
+| `DF_APP_ROLE_FALLBACK` | `false` | `true` gives a user with no role for the app in use (and no app default role) the role assigned to them in another app, as in 7.x. Meant for the move to per-app roles; `php artisan df:app-role-report` lists the users who need a role |
+| `DF_FILE_ALLOW_APPLICATION_DIRECTORIES` | `false` | `true` allows local file services with a root folder inside the DreamFactory application directory (`/opt/dreamfactory`) other than `storage/` and `public/` |
+| `DF_DB_BINARY_URL_FETCH` | `true` | binary database fields take base64-encoded content or an http/https URL whose content is stored. `false` takes base64-encoded content only. URL hosts must have public addresses or be listed in `DF_OUTBOUND_ALLOWED_HOSTS` |
+| `DF_DB_BINARY_URL_MAX_SIZE` | `16777216` | largest content read from a URL for a binary field, in bytes |
+| `DF_DB_BINARY_URL_TIMEOUT` | `30` | seconds allowed for each request to a URL for a binary field |
+| `DF_DB_SCHEMA_SQL_ADMIN_ONLY` | `true` | SQL text in database table and field definitions (`sql` column definitions, default expressions, type clauses, table options, `db_function`) is accepted from system administrators. `false` also accepts it from users whose role allows changes to a service's `_schema` |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | – | create the first admin on start (runs `df:setup --force`, so it also works with `APP_ENV=production`). `ADMIN_PASSWORD` must be at least 16 characters |
 | `ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME` | – | optional admin name |
 | `ADMIN_PHONE` | `not-provided` | optional admin phone (required by `df:setup`, defaulted when omitted) |
@@ -104,7 +119,7 @@ Go to `127.0.0.1` in your browser. It will take some time upon building, but you
 | `DF_INSTALL` | `Docker` | install type reported to `/status`, `system/environment` and the fresh-instance phone-home. Images built for other channels bake their own value (e.g. `docker_trial`) |
 | `DF_TRIAL_TOKEN` | – | **trial image only:** signed trial token from your dashboard at https://portal.dreamfactory.com. No effect on this image |
 | `DF_TRIAL_PORTAL_URL`, `DF_IS_TRIAL`, `DF_TRIAL_HEARTBEAT`, `DF_TRIAL_PROXY` | – | **trial image only:** heartbeat target, trial flag, heartbeat on/off, outbound proxy for the heartbeat (e.g. `http://proxy.corp:3128`). Passed through to `.env` when set; no effect on this image |
-| `JWT_TTL`, `JWT_REFRESH_TTL`, `ALLOW_FOREVER_SESSIONS` | – | session token lifetimes (`DF_JWT_TTL`, ...) |
+| `JWT_TTL`, `JWT_REFRESH_TTL`, `ALLOW_FOREVER_SESSIONS` | `1440`, `20160`, `false` | session token lifetime and refresh window in minutes, and forever-refreshable sessions. Written to `DF_JWT_TTL`, `DF_JWT_REFRESH_TTL` and `DF_ALLOW_FOREVER_SESSIONS`, which are also accepted as variable names |
 | `APP_LOG_LEVEL` | `warning` | Laravel log level |
 | `LOG_TO_STDOUT` | – | also tail `storage/logs/dreamfactory.log` to the container output |
 | `EXTERNAL_IP` | – | public IP/hostname for generated URLs |
@@ -119,6 +134,10 @@ Go to `127.0.0.1` in your browser. It will take some time upon building, but you
 On start the entrypoint also recreates the `storage/` directory tree (`app`, `logs`, `databases`, `framework/{cache,sessions,views}`) when the mounted volume is empty, creates the sqlite file when `DB_CONNECTION=sqlite`, and fixes ownership to `www-data`.
 
 When the system database already holds a DreamFactory installation, every start also runs `php artisan migrate --force`, so starting a newer image applies its database migrations whether the first admin came from `ADMIN_EMAIL`/`ADMIN_PASSWORD` or from the setup page. It runs with `--isolated`, so when several containers that share one system database and cache (see `docker-compose.yml-load-balance`) restart against an existing installation, only one applies the migrations and the others wait for it. On a first install into an empty database, start one container first and add the others once it is up. It waits up to 5 minutes in total for the database to come up and for another container's migration to finish, and logs one line (`Existing installation: ...`). An empty database is still installed by `df:setup` or the setup page.
+
+nginx hands only `public/index.php`, DreamFactory's front controller, to PHP-FPM. Requests for other `.php` file names and for dotfiles (except `/.well-known/`) go to the front controller like any other route, so files under `public/` with those names are not run or served, while file service URLs such as `/api/v2/files/app.php` work as before. To use a different nginx site configuration, build an image `FROM` this one that copies your file to `/etc/nginx/sites-available/dreamfactory.conf`; the entrypoint fills in the `%SERVERNAME%` and `%HTTPS_HEADER%` placeholders on start.
+
+PHP-FPM reads its settings from `php.ini` and the `conf.d` directory only; per-directory `.user.ini` files are not read. To change a PHP setting such as `upload_max_filesize`, build an image `FROM` this one that adds an ini file to `/etc/php/8.5/fpm/conf.d/` (or mount one there).
 
 <a name="licensed"></a>
 ## Running a Licensed Instance
@@ -144,6 +163,21 @@ After you have spun up your DreamFactory instance, take the APP_KEY value from t
 `docker-compose exec web cat .env | grep APP_KEY`
 
 Set this value as the APP_KEY value in the docker-compose.yml file (line 28), encapsulating it in single quotes, to avoid receiving "The MAC is invalid" errors within your instance should you ever need to rebuild.
+
+<a name="signin-limits"></a>
+## Sign-in Request Limits
+
+nginx limits the sign-in and password requests each client address can send: `POST` requests to `user/session` and `system/admin/session`, `POST`, `PUT` and `PATCH` requests to `user/password`, `system/admin/password`, `user/profile`, `system/admin/profile` and `user/register` under `/api/` (with any API version, with or without `/index.php`, with or without a trailing slash or query string), and `POST` requests to `/mcp/<service>/login`, `/aauth/interact` and `/aauth/grants`. `GET` session checks and profile reads, token refreshes (`PUT` on a session), sign-outs and all other requests are not counted. When `DF_API_ROUTE_PREFIX` sets another API prefix of one path segment (for example `rest`), the same paths under that prefix are counted. By default a client address may send 10 of these requests per second with bursts of up to 20 more, and 10 at the same time. DreamFactory checks HTTP Basic credentials (`Authorization: Basic`) like a sign-in on every API call, so requests that carry them count toward the limit of 10 at the same time as well, on any path; they are not counted toward the rate. Integrations that send many API calls at once from one address are best signed in once with `user/session` and then send the session token; with HTTP Basic credentials, raise `DF_NGINX_LOGIN_CONN` to the number of calls they send at once. Requests over a limit get HTTP `429` with `Retry-After` and DreamFactory's JSON error body (`"Too many sign-in or password requests from this address. Please wait a moment and try again."`) from nginx, without reaching PHP. The requests that pass are subject to DreamFactory's own failed login limits (`DF_LOGIN_MAX_ATTEMPTS`, `DF_LOGIN_MAX_ATTEMPTS_PER_IP`, `DF_LOGIN_DECAY_SECONDS`), which answer `429` with `"Too many failed attempts. Please try again in N seconds."`.
+
+Change the limits with `DF_NGINX_LOGIN_RATE`, `DF_NGINX_LOGIN_BURST` and `DF_NGINX_LOGIN_CONN` (see [Environment Variables](#environment)); set `DF_NGINX_LOGIN_RATE` and `DF_NGINX_LOGIN_CONN` to `off` to turn the web server limits off. The entrypoint writes the values into the nginx site configuration on every start and prints them (`Sign-in request limits per client address: rate 10r/s, burst 20, concurrent 10`); a value it cannot use is replaced by the default, with a warning in the container log. nginx records requests over a limit in its error log at the `warn` level; the container's nginx error log level is `error`, so these entries appear only after the level in `/etc/nginx/sites-available/dreamfactory.conf` is lowered to `warn`. Raise the limits when one address signs in many users or processes at once, for example an application server that signs users in on their behalf, a test harness, or many users behind one NAT address without a proxy header.
+
+### Behind a reverse proxy, load balancer or CDN
+
+Requests that come through a proxy all arrive from the proxy's address, so without further settings every client behind it shares one set of limits. When `DF_LOGIN_TRUSTED_PROXIES` is empty, the entrypoint prints `Sign-in request limits count each connecting address. Behind a reverse proxy, load balancer or CDN, list its addresses in DF_LOGIN_TRUSTED_PROXIES so that each client is counted separately` on start. List the proxy addresses or CIDR ranges in `DF_LOGIN_TRUSTED_PROXIES` (comma-separated, for example `10.201.0.10` or `10.201.0.0/28,192.168.1.5`). For requests from a listed address, nginx counts the client by the `X-Forwarded-For` header: the last address in it that is not listed. List only the addresses of the proxies themselves, since every address in a listed range is taken as a proxy hop. DreamFactory's failed login limits read the same setting. `*` trusts whatever address a request comes from and uses the last `X-Forwarded-For` address; use it only when clients can reach the container through the proxy alone. With `*`, nginx uses only that last address, also when other entries are listed next to `*` (the entrypoint prints a warning then); behind a chain of proxies, such as a CDN in front of a load balancer, list the address of every proxy in the chain without `*`, so that nginx and DreamFactory's failed login limits both skip them. Entries that are not an IP address or CIDR range (such as host names) are left out, with a warning. PHP keeps getting the connecting address as `REMOTE_ADDR`, so nothing else in DreamFactory changes with this setting.
+
+With Cloudflare in front of the container, add Cloudflare's published address ranges (https://www.cloudflare.com/ips/, IPv4 and IPv6) to `DF_LOGIN_TRUSTED_PROXIES`, together with the address of any proxy or load balancer between Cloudflare and the container. Cloudflare adds the visitor's address to `X-Forwarded-For`, so both limits count visitors separately. Cloudflare also sends the visitor's address in `CF-Connecting-IP`. A custom nginx configuration can use `real_ip_header CF-Connecting-IP;` with a `set_real_ip_from` line for each Cloudflare range instead; DreamFactory's own limits still read `X-Forwarded-For` with `DF_LOGIN_TRUSTED_PROXIES`, so keep that setting as well. Update the list when Cloudflare publishes new ranges.
+
+IPv6 clients are counted per address by nginx and per /64 network by DreamFactory's failed login limits. Each container's nginx counts on its own: with several DreamFactory containers behind a load balancer, a client can reach the nginx limits at each of them, while DreamFactory's failed login limits are shared through the cache (use Redis or another shared cache store).
 
 <a name="statistics"></a>
 ## Request Statistics
