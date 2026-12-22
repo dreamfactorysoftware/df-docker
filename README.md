@@ -28,6 +28,7 @@
 * <a href="#licensed">DreamFactory Licensed Edition</a>
 * <a href="#persistent">Persisting Data</a>
 * <a href="#signin-limits">Sign-in Request Limits</a>
+* <a href="#statistics">Request Statistics</a>
 * <a href="#testing">Testing Data</a>
 * <a href="#documentation">Documentation</a>
 * <a href="#commercial">Commercial Licenses</a>
@@ -125,6 +126,10 @@ Go to `127.0.0.1` in your browser. It will take some time upon building, but you
 | `LOGSDB_HOST`, `LOGSDB_PORT`, `LOGSDB_DATABASE`, `LOGSDB_USERNAME`, `LOGSDB_PASSWORD`, `LOGSDB_ENABLED` | – | Logs DB (MongoDB) for the logger service |
 | `SENDMAIL_DEFAULT_COMMAND`, `SSMTP_*` | – | outbound mail via ssmtp (`SSMTP_mailhub`, `SSMTP_AuthUser`, ...) |
 | `ENABLE_MCP_DAEMON`, `ENABLE_SYSTEM_MCP_DAEMON` | – | start the MCP daemons (`df-mcp-server`, `df-system-mcp-server`) |
+| `MCP_INTERNAL_BASE_URL` | `http://127.0.0.1` when a daemon is enabled | URL the MCP daemons use to call DreamFactory back. They run in this container, so the default is its own nginx; set it only for a different setup |
+| `DF_SCRIPTING_INTERNAL_BASE_URL` | `http://127.0.0.1` | Address DreamFactory scripts (Node.js, Python) use to call DreamFactory back. They run in this container, so the default is its own nginx; set it only for a different setup |
+| `DF_STATS_ENVIRONMENT`, `DF_STATS_PATH`, `DF_STATS_JOURNAL`, `DF_STATS_JOURNAL_PATH`, `DF_STATS_INLINE_FLUSH`, `DF_STATS_SEGMENT_CAP_MB`, `DF_STATS_RETENTION_DAYS`, `DF_STATS_PROXY` | see `.env-dist` | request statistics settings (see [Request Statistics](#statistics)). Passed through to `.env` when set |
+| `DF_STATS_INTERNAL_BASE_URL` | `http://127.0.0.1` | origin DreamFactory uses to call itself (this container's nginx) |
 
 On start the entrypoint also recreates the `storage/` directory tree (`app`, `logs`, `databases`, `framework/{cache,sessions,views}`) when the mounted volume is empty, creates the sqlite file when `DB_CONNECTION=sqlite`, and fixes ownership to `www-data`.
 
@@ -173,6 +178,48 @@ Requests that come through a proxy all arrive from the proxy's address, so witho
 With Cloudflare in front of the container, add Cloudflare's published address ranges (https://www.cloudflare.com/ips/, IPv4 and IPv6) to `DF_LOGIN_TRUSTED_PROXIES`, together with the address of any proxy or load balancer between Cloudflare and the container. Cloudflare adds the visitor's address to `X-Forwarded-For`, so both limits count visitors separately. Cloudflare also sends the visitor's address in `CF-Connecting-IP`. A custom nginx configuration can use `real_ip_header CF-Connecting-IP;` with a `set_real_ip_from` line for each Cloudflare range instead; DreamFactory's own limits still read `X-Forwarded-For` with `DF_LOGIN_TRUSTED_PROXIES`, so keep that setting as well. Update the list when Cloudflare publishes new ranges.
 
 IPv6 clients are counted per address by nginx and per /64 network by DreamFactory's failed login limits. Each container's nginx counts on its own: with several DreamFactory containers behind a load balancer, a client can reach the nginx limits at each of them, while DreamFactory's failed login limits are shared through the cache (use Redis or another shared cache store).
+
+<a name="statistics"></a>
+## Request Statistics
+
+DreamFactory records request statistics for administrators and licence reports: per request the service, method,
+status and caller type, never request or response data. Each container buffers them in
+`storage/framework/stats` (with a journal of closed days in `storage/framework/stats-journal`) and stores them in the
+system database, where administrators read them with `GET /api/v2/system/statistics` or
+`docker compose exec web php artisan df:stats show`. Settings are the `DF_STATS_*` variables above; the defaults
+need no change.
+
+Once a day DreamFactory sends a licence report to DreamFactory (`https://updates.dreamfactory.com/stat-report/v1`):
+counts of requests and calls, keyed hashes instead of names, and facts about the environment, sealed so that only
+DreamFactory can open it. Request statistics and the report are always on.
+
+- A container without internet access keeps everything in the system database. Write last month's report with
+  `docker compose exec -u www-data web php artisan df:stats export --sealed --out=storage/app/licence-report.json`
+  (add `--month=YYYY-MM` for another month) and send the file to DreamFactory (support@dreamfactory.com or your
+  DreamFactory contact).
+- Where outbound HTTPS goes through a proxy, set `DF_STATS_PROXY` (for example `http://proxy.corp:3128`). PHP-FPM
+  does not pass the container's `HTTPS_PROXY` and `NO_PROXY` to PHP, so they apply only when they are in `.env` and
+  the configuration is not cached.
+- A blocked or slow network does not slow requests: attempts run after responses are sent (the container's cron runs
+  as root and leaves them to the web server), with short time limits, and after a failure the next attempt comes an
+  hour later, then up to a day apart.
+
+- Keep `storage/` on a volume (all shipped compose files do). Containers that share the volume, as in
+  `docker-compose.yml-load-balance`, each write their own directory; a re-created container's buffer is picked up by
+  the next one.
+- When a container is stopped (`docker stop`, `docker compose down`), requests in progress finish and everything
+  buffered is stored in the system database, within the 10 seconds Docker allows by default. To store it right away,
+  run `docker compose exec -u www-data web php artisan df:stats flush --all`.
+- While the volume is slow or does not answer, requests are recorded in the container's memory (`/dev/shm`) and are
+  not held up.
+- Do not point a file service at `storage/framework`.
+- Declare the environment with `DF_STATS_ENVIRONMENT`: `production`, `non-production` or `unspecified`, or an alias
+  such as `prod`, `dr`, `dev`, `test`, `uat` or `staging`. Use the same value on every container that shares a system
+  database.
+- Point health checks at `/status`; requests to it are not recorded.
+- Do not serve requests or run `df:stats rollup` while building an image that contains a migrated system database:
+  the first rollup creates the installation identity, and every container started from such an image would share it
+  (`php artisan df:stats new-env` gives one its own).
 
 <a name="testing"></a>
 ## Use the Included PostgreSQL Database

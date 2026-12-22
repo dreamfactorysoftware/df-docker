@@ -54,6 +54,9 @@ services:
       APP_DEBUG: "true"
       ENABLE_MCP_DAEMON: "true"
       ENABLE_SYSTEM_MCP_DAEMON: "true"
+#      Declared environment for request statistics: production, non-production
+#      or unspecified, or an alias such as prod, dr, dev, test, uat or staging
+#      DF_STATS_ENVIRONMENT: non-production
 #      Uncomment and configure to enable emailing
 #      SENDMAIL_DEFAULT_COMMAND: "/usr/sbin/sendmail -t"
 #      SSMTP_root:

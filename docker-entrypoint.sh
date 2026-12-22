@@ -339,6 +339,48 @@ do
   fi
 done
 
+# Request statistics settings (see the README). Passed through to .env when set; unset ones keep the
+# defaults. nginx listens on port 80 in this container, so DreamFactory reaches itself on loopback:
+# DF_STATS_INTERNAL_BASE_URL defaults to http://127.0.0.1 unless the container or .env sets it.
+stats_vars=("DF_STATS_ENVIRONMENT" "DF_STATS_PATH" "DF_STATS_JOURNAL" "DF_STATS_JOURNAL_PATH"
+            "DF_STATS_INLINE_FLUSH" "DF_STATS_INTERNAL_BASE_URL" "DF_STATS_SEGMENT_CAP_MB" "DF_STATS_RETENTION_DAYS"
+            "DF_STATS_PROXY")
+# A value is one .env line: line breaks are dropped (a value spread over several lines would stop the entrypoint).
+one_line() {
+  printf '%s' "$1" | tr -d '\r\n'
+}
+for var in "${stats_vars[@]}"
+do
+  if [ -n "${!var}" ]; then
+    echo "Setting ${var}"
+    set_env_var "${var}" "$(one_line "${!var}")"
+  fi
+done
+if [ -z "$(env_file_get DF_STATS_INTERNAL_BASE_URL)" ]; then
+  set_env_var DF_STATS_INTERNAL_BASE_URL "http://127.0.0.1"
+fi
+
+# The MCP daemons run in this container and call DreamFactory back at MCP_INTERNAL_BASE_URL (when unset,
+# df-mcp-server chooses the address). Passed through when set; when a daemon is enabled and neither the
+# container nor .env sets it, it defaults to this container's nginx on loopback.
+if [ -n "$MCP_INTERNAL_BASE_URL" ]; then
+  echo "Setting MCP_INTERNAL_BASE_URL"
+  set_env_var MCP_INTERNAL_BASE_URL "$(one_line "$MCP_INTERNAL_BASE_URL")"
+elif { [ -n "$ENABLE_MCP_DAEMON" ] || [ -n "$ENABLE_SYSTEM_MCP_DAEMON" ]; } \
+     && [ -z "$(env_file_get MCP_INTERNAL_BASE_URL)" ]; then
+  echo "Setting MCP_INTERNAL_BASE_URL=http://127.0.0.1"
+  set_env_var MCP_INTERNAL_BASE_URL "http://127.0.0.1"
+fi
+
+# Address DreamFactory scripts (Node.js, Python) use to call DreamFactory back. Passed through when set; when neither
+# the container nor .env sets it, it defaults to this container's nginx on loopback.
+if [ -n "$DF_SCRIPTING_INTERNAL_BASE_URL" ]; then
+  echo "Setting DF_SCRIPTING_INTERNAL_BASE_URL"
+  set_env_var DF_SCRIPTING_INTERNAL_BASE_URL "$(one_line "$DF_SCRIPTING_INTERNAL_BASE_URL")"
+elif [ -z "$(env_file_get DF_SCRIPTING_INTERNAL_BASE_URL)" ]; then
+  set_env_var DF_SCRIPTING_INTERNAL_BASE_URL "http://127.0.0.1"
+fi
+
 # Comma-separated lists of hosts, addresses and CIDR ranges (see the README): outbound URL
 # requests may reach DF_OUTBOUND_ALLOWED_HOSTS; DF_LOGIN_TRUSTED_PROXIES are the proxies whose
 # X-Forwarded-For gives the client address for login limits. Entries never contain whitespace;
@@ -781,7 +823,7 @@ service cron start
 
 # Trial image: one best-effort heartbeat on EVERY container start (cron sends the hourly ones,
 # /etc/cron.d/df-trial). It also carries the portal's signed revocation, so a revoked trial locks
-# as soon as it is restarted. Detached in the background so it never delays boot (nginx is exec'd
+# as soon as it is restarted. Detached in the background so it never delays boot (nginx is started
 # right away; the heartbeat has a 3 s HTTP timeout and fails silently). Not gated on DF_TRIAL_TOKEN in
 # the container environment: the token may live only in /opt/dreamfactory/.env (the package
 # reads it from there and skips quietly when there is none). Runs as www-data so any file it
@@ -792,5 +834,39 @@ if [ -f /opt/dreamfactory/vendor/dreamfactory/df-trial/composer.json ]; then
   ( cd /opt/dreamfactory && runuser -u www-data -- php artisan df:trial heartbeat >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &
 fi
 
-# start nginx
-exec /usr/sbin/nginx -g "daemon off;"
+# start nginx as a child of this script, which stores the buffered request statistics when the container is stopped
+/usr/sbin/nginx -g "daemon off;" &
+NGINX_PID=$!
+
+# Wait up to $1 seconds for nginx to end.
+wait_for_nginx() {
+  local i
+  for ((i = 0; i < $1 * 10; i++)); do
+    kill -0 "$NGINX_PID" 2>/dev/null || return 0
+    sleep 0.1
+  done
+}
+
+# docker stop: requests in progress finish, then everything recorded so far is stored. At most 10 seconds in all, the
+# time Docker gives a container by default.
+stop_container() {
+  trap '' TERM INT QUIT
+  kill -s QUIT "$NGINX_PID" 2>/dev/null || true
+  wait_for_nginx 2
+  ( cd /opt/dreamfactory && timeout -k 1 6 runuser -u www-data -- php artisan df:stats flush --all ) \
+    </dev/null >/dev/null 2>&1 || true
+  kill -s TERM "$NGINX_PID" 2>/dev/null || true
+  wait_for_nginx 1
+  exit 0
+}
+trap stop_container TERM INT QUIT
+# nginx reloads its configuration on HUP and opens its logs again on USR1, as when it was the main process
+trap 'kill -s HUP "$NGINX_PID" 2>/dev/null || true' HUP
+trap 'kill -s USR1 "$NGINX_PID" 2>/dev/null || true' USR1
+
+# a signal ends wait early, so it is called again while nginx runs; nginx's exit code is the container's
+while :; do
+  NGINX_EXIT=0
+  wait "$NGINX_PID" || NGINX_EXIT=$?
+  kill -0 "$NGINX_PID" 2>/dev/null || exit "$NGINX_EXIT"
+done
