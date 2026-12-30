@@ -128,7 +128,7 @@ Go to `127.0.0.1` in your browser. It will take some time upon building, but you
 | `ENABLE_MCP_DAEMON`, `ENABLE_SYSTEM_MCP_DAEMON` | – | start the MCP daemons (`df-mcp-server`, `df-system-mcp-server`) |
 | `MCP_INTERNAL_BASE_URL` | `http://127.0.0.1` when a daemon is enabled | URL the MCP daemons use to call DreamFactory back. They run in this container, so the default is its own nginx; set it only for a different setup |
 | `DF_SCRIPTING_INTERNAL_BASE_URL` | `http://127.0.0.1` | Address DreamFactory scripts (Node.js, Python) use to call DreamFactory back. They run in this container, so the default is its own nginx; set it only for a different setup |
-| `DF_STATS_ENVIRONMENT`, `DF_STATS_PATH`, `DF_STATS_JOURNAL`, `DF_STATS_JOURNAL_PATH`, `DF_STATS_INLINE_FLUSH`, `DF_STATS_SEGMENT_CAP_MB`, `DF_STATS_RETENTION_DAYS`, `DF_STATS_PROXY` | see `.env-dist` | request statistics settings (see [Request Statistics](#statistics)). Passed through to `.env` when set |
+| `DF_STATS_ENVIRONMENT`, `DF_STATS_PATH`, `DF_STATS_JOURNAL`, `DF_STATS_JOURNAL_PATH`, `DF_STATS_INLINE_FLUSH`, `DF_STATS_SEGMENT_CAP_MB`, `DF_STATS_RETENTION_DAYS`, `DF_STATS_PROXY`, `DF_STATS_LINK` | see `.env-dist` | request statistics settings (see [Request Statistics](#statistics)). Passed through to `.env` when set |
 | `DF_STATS_INTERNAL_BASE_URL` | `http://127.0.0.1` | origin DreamFactory uses to call itself (this container's nginx) |
 
 On start the entrypoint also recreates the `storage/` directory tree (`app`, `logs`, `databases`, `framework/{cache,sessions,views}`) when the mounted volume is empty, creates the sqlite file when `DB_CONNECTION=sqlite`, and fixes ownership to `www-data`.
@@ -192,7 +192,10 @@ need no change.
 After each day closes, DreamFactory sends a licence report to DreamFactory
 (`https://updates.dreamfactory.com/stat-report/v1`), and every few hours a short interim report with the running
 totals of the days not yet closed: counts of requests and calls, keyed hashes instead of names, and facts about the
-environment, sealed so that only DreamFactory can open it. Request statistics and the reports are always on.
+environment, sealed so that only DreamFactory can open it. Request statistics and the reports are always on. The
+reports carry a registration reference (a hash of the instance id), with which DreamFactory matches them to the
+install notification sent when the first administrator account was created; `DF_STATS_LINK=false` sends them
+without it.
 
 The image runs the statistics roll-up every five minutes: without df-scheduler the entrypoint writes
 `/etc/cron.d/df-stats`, which runs `php artisan df:stats rollup --scheduled` as `www-data`; with df-scheduler its

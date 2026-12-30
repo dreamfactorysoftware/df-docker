@@ -344,7 +344,7 @@ done
 # DF_STATS_INTERNAL_BASE_URL defaults to http://127.0.0.1 unless the container or .env sets it.
 stats_vars=("DF_STATS_ENVIRONMENT" "DF_STATS_PATH" "DF_STATS_JOURNAL" "DF_STATS_JOURNAL_PATH"
             "DF_STATS_INLINE_FLUSH" "DF_STATS_INTERNAL_BASE_URL" "DF_STATS_SEGMENT_CAP_MB" "DF_STATS_RETENTION_DAYS"
-            "DF_STATS_PROXY")
+            "DF_STATS_PROXY" "DF_STATS_LINK")
 # A value is one .env line: line breaks are dropped (a value spread over several lines would stop the entrypoint).
 one_line() {
   printf '%s' "$1" | tr -d '\r\n'
