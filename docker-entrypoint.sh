@@ -818,7 +818,24 @@ fi
 # start php8.5-fpm
 service php8.5-fpm start
 
-# start cron service for df-scheduler (and /etc/cron.d/df-trial on the trial image)
+# Request statistics roll-up every five minutes, as www-data, so closed days are stored and reports are sent also
+# while no requests come in. Only without df-scheduler: its schedule:run entry already starts the same roll-up every
+# five minutes. Written on every start, so an image that adds or removes df-scheduler gets the right file.
+STATS_CRON=/etc/cron.d/df-stats
+if [ -f /opt/dreamfactory/vendor/dreamfactory/df-scheduler/composer.json ]; then
+  rm -f "$STATS_CRON" || true
+else
+  printf '%s\n' \
+    '# Request statistics roll-up (written by docker-entrypoint.sh when df-scheduler is not installed)' \
+    'SHELL=/bin/sh' \
+    'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' \
+    '*/5 * * * * www-data cd /opt/dreamfactory && php artisan df:stats rollup --scheduled >/dev/null 2>&1' \
+    > "$STATS_CRON" && chmod 0644 "$STATS_CRON" \
+    || echo "WARNING: could not write $STATS_CRON; request statistics are then stored while requests come in" >&2
+fi
+
+# start cron service for df-scheduler, the request statistics roll-up (/etc/cron.d/df-stats) and
+# /etc/cron.d/df-trial on the trial image
 service cron start
 
 # Trial image: one best-effort heartbeat on EVERY container start (cron sends the hourly ones,

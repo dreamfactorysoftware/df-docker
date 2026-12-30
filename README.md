@@ -189,9 +189,14 @@ system database, where administrators read them with `GET /api/v2/system/statist
 `docker compose exec web php artisan df:stats show`. Settings are the `DF_STATS_*` variables above; the defaults
 need no change.
 
-Once a day DreamFactory sends a licence report to DreamFactory (`https://updates.dreamfactory.com/stat-report/v1`):
-counts of requests and calls, keyed hashes instead of names, and facts about the environment, sealed so that only
-DreamFactory can open it. Request statistics and the report are always on.
+After each day closes, DreamFactory sends a licence report to DreamFactory
+(`https://updates.dreamfactory.com/stat-report/v1`), and every few hours a short interim report with the running
+totals of the days not yet closed: counts of requests and calls, keyed hashes instead of names, and facts about the
+environment, sealed so that only DreamFactory can open it. Request statistics and the reports are always on.
+
+The image runs the statistics roll-up every five minutes: without df-scheduler the entrypoint writes
+`/etc/cron.d/df-stats`, which runs `php artisan df:stats rollup --scheduled` as `www-data`; with df-scheduler its
+`schedule:run` entry starts the same roll-up. Days are closed and reports sent also while no requests come in.
 
 - A container without internet access keeps everything in the system database. Write last month's report with
   `docker compose exec -u www-data web php artisan df:stats export --sealed --out=storage/app/licence-report.json`
@@ -200,9 +205,8 @@ DreamFactory can open it. Request statistics and the report are always on.
 - Where outbound HTTPS goes through a proxy, set `DF_STATS_PROXY` (for example `http://proxy.corp:3128`). PHP-FPM
   does not pass the container's `HTTPS_PROXY` and `NO_PROXY` to PHP, so they apply only when they are in `.env` and
   the configuration is not cached.
-- A blocked or slow network does not slow requests: attempts run after responses are sent (the container's cron runs
-  as root and leaves them to the web server), with short time limits, and after a failure the next attempt comes an
-  hour later, then up to a day apart.
+- A blocked or slow network does not slow requests: attempts run in the five-minute roll-up or after responses are
+  sent, with short time limits, and after a failure the next attempt comes an hour later, then up to a day apart.
 
 - Keep `storage/` on a volume (all shipped compose files do). Containers that share the volume, as in
   `docker-compose.yml-load-balance`, each write their own directory; a re-created container's buffer is picked up by
